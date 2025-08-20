@@ -1,0 +1,106 @@
+import streamlit as st
+import pandas as pd
+from datetime import datetime
+import uuid
+import backend
+
+st.set_page_config(layout="wide")
+
+# Initialize the database class
+db = backend_fin.FinancialDB()
+
+def get_transactions_df(transaction_type):
+    """
+    Retrieves and prepares transactions for display.
+    """
+    if transaction_type == "All":
+        transactions_data = db.get_all_transactions()
+    else:
+        transactions_data = db.get_filtered_transactions(transaction_type)
+    
+    df = pd.DataFrame(transactions_data)
+    
+    if not df.empty:
+        # Format the amount column to 2 decimal places
+        df['amount'] = pd.to_numeric(df['amount']).round(2)
+        # Convert date to a readable format
+        df['transaction_date'] = pd.to_datetime(df['transaction_date']).dt.date
+
+    return df
+
+st.title("Finance: Revenue & Expense Tracker")
+
+st.markdown("---")
+
+# --- Business Insights Section ---
+st.header("Business Insights")
+col1, col2, col3, col4 = st.columns(4)
+
+total_count, total_revenue, total_expense = db.get_aggregations()
+net_income = db.get_net_income()
+
+with col1:
+    st.metric(label="Total Transactions", value=f"{total_count}")
+
+with col2:
+    st.metric(label="Total Revenue", value=f"${total_revenue:,.2f}")
+
+with col3:
+    st.metric(label="Total Expense", value=f"${total_expense:,.2f}")
+
+with col4:
+    st.metric(label="Net Income", value=f"${net_income:,.2f}", delta=f"{net_income:,.2f}")
+
+st.markdown("---")
+
+# --- Add Transaction Section ---
+st.header("Add New Transaction")
+with st.form(key='add_transaction_form'):
+    description = st.text_input("Description", help="e.g., Sales, Office Supplies")
+    amount = st.number_input("Amount", min_value=0.01, format="%.2f", help="Enter a positive number")
+    transaction_type = st.radio("Type", ('Revenue', 'Expense'))
+    transaction_date = st.date_input("Transaction Date", value=datetime.today())
+    
+    submit_button = st.form_submit_button(label='Add Transaction')
+    
+    if submit_button:
+        if description and amount and transaction_date:
+            # Generate a unique transaction ID
+            transaction_id = str(uuid.uuid4())
+            db.add_transaction(transaction_id, transaction_date, description, amount, transaction_type)
+            st.experimental_rerun() # Rerun to refresh the data display
+
+st.markdown("---")
+
+# --- Display Transactions Section (Read & Filtering/Sorting) ---
+st.header("Transaction History")
+
+# Filters and Sorters
+col5, col6 = st.columns(2)
+with col5:
+    filter_type = st.selectbox(
+        "Filter by Type",
+        ("All", "Revenue", "Expense")
+    )
+
+with col6:
+    sort_option = st.selectbox(
+        "Sort by",
+        ("transaction_date", "amount")
+    )
+    sort_direction = st.radio(
+        "Sort Direction",
+        ("Ascending", "Descending"),
+        horizontal=True
+    )
+
+# Get the dataframe based on the filter
+df = get_transactions_df(filter_type)
+
+# Sort the dataframe
+if not df.empty:
+    ascending = True if sort_direction == "Ascending" else False
+    df = df.sort_values(by=sort_option, ascending=ascending)
+    st.dataframe(df, use_container_width=True)
+else:
+    st.info("No transactions to display.")
